@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -34,7 +35,7 @@ class PortfolioPosition(BaseModel):
     shares: float = Field(..., gt=0)
     market_value_usd: float = Field(..., ge=0.0)
     cost_basis_usd: float = Field(..., ge=0.0)
-    sector: Optional[str] = None
+    sector: str | None = None
     account_type: str = Field(default="taxable")
 
     @field_validator("symbol")
@@ -53,9 +54,9 @@ class SpecialistStageStatus(BaseModel):
     stage: SpecialistName
     status: StageState = StageState.PENDING
     attempts: int = Field(default=0, ge=0)
-    output: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    output: dict[str, Any] | None = None
+    error: str | None = None
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class AnalysisJobRecord(BaseModel):
@@ -63,14 +64,14 @@ class AnalysisJobRecord(BaseModel):
     clerk_user_id: str = Field(..., min_length=1)
     idempotency_key: str = Field(..., min_length=1)
     status: JobStatus = JobStatus.QUEUED
-    positions: List[PortfolioPosition] = Field(default_factory=list)
-    stages: Dict[SpecialistName, SpecialistStageStatus] = Field(
+    positions: list[PortfolioPosition] = Field(default_factory=list)
+    stages: dict[SpecialistName, SpecialistStageStatus] = Field(
         default_factory=lambda: {
             stage: SpecialistStageStatus(stage=stage) for stage in SpecialistName
         }
     )
-    chart_allocations: List[ChartAllocation] = Field(default_factory=list)
-    report_markdown: Optional[str] = None
-    retirement_projection: Optional[Dict[str, Any]] = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    chart_allocations: list[ChartAllocation] = Field(default_factory=list)
+    report_markdown: str | None = None
+    retirement_projection: dict[str, Any] | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

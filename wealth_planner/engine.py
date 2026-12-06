@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from wealth_planner.models import (
@@ -29,7 +30,7 @@ class ChartAllocationValidationError(ValueError):
     """Raised when chart allocation percentages do not deterministically sum to 100%."""
 
 
-SpecialistCallable = Callable[[AnalysisJobRecord], Awaitable[Dict[str, Any]]]
+SpecialistCallable = Callable[[AnalysisJobRecord], Awaitable[dict[str, Any]]]
 
 
 class AsyncWealthPlannerEngine:
@@ -37,13 +38,13 @@ class AsyncWealthPlannerEngine:
 
     def __init__(
         self,
-        specialists: Optional[Dict[SpecialistName, SpecialistCallable]] = None,
+        specialists: dict[SpecialistName, SpecialistCallable] | None = None,
     ) -> None:
-        self._jobs: Dict[str, AnalysisJobRecord] = {}
-        self._idempotency_index: Dict[Tuple[str, str], str] = {}
-        self._job_locks: Dict[str, asyncio.Lock] = {}
-        self._processed_sqs_messages: Dict[str, set[str]] = {}
-        self._specialists: Dict[SpecialistName, SpecialistCallable] = {
+        self._jobs: dict[str, AnalysisJobRecord] = {}
+        self._idempotency_index: dict[tuple[str, str], str] = {}
+        self._job_locks: dict[str, asyncio.Lock] = {}
+        self._processed_sqs_messages: dict[str, set[str]] = {}
+        self._specialists: dict[SpecialistName, SpecialistCallable] = {
             SpecialistName.TAGGER: self._default_tagger,
             SpecialistName.REPORTER: self._default_reporter,
             SpecialistName.CHARTER: self._default_charter,
@@ -53,7 +54,7 @@ class AsyncWealthPlannerEngine:
             self._specialists.update(specialists)
 
     @staticmethod
-    def validate_chart_allocations(allocations: List[ChartAllocation]) -> List[ChartAllocation]:
+    def validate_chart_allocations(allocations: list[ChartAllocation]) -> list[ChartAllocation]:
         if not allocations:
             raise ChartAllocationValidationError("Chart allocations cannot be empty.")
         total_weight = round(sum(item.weight_pct for item in allocations), 4)
@@ -66,7 +67,7 @@ class AsyncWealthPlannerEngine:
     def submit_job(
         self,
         clerk_user_id: str,
-        positions: List[PortfolioPosition],
+        positions: list[PortfolioPosition],
         idempotency_key: str,
     ) -> AnalysisJobRecord:
         if not clerk_user_id.strip():
@@ -114,7 +115,7 @@ class AsyncWealthPlannerEngine:
                 return job
 
             job.status = JobStatus.RUNNING
-            job.updated_at = datetime.now(timezone.utc)
+            job.updated_at = datetime.now(UTC)
 
             for stage in (
                 SpecialistName.TAGGER,
@@ -129,7 +130,7 @@ class AsyncWealthPlannerEngine:
                 stage_record.status = StageState.RUNNING
                 stage_record.attempts += 1
                 stage_record.error = None
-                stage_record.updated_at = datetime.now(timezone.utc)
+                stage_record.updated_at = datetime.now(UTC)
 
                 try:
                     result = await self._specialists[stage](job)
@@ -148,15 +149,15 @@ class AsyncWealthPlannerEngine:
 
                     stage_record.output = result
                     stage_record.status = StageState.COMPLETE
-                except Exception as exc:
+                except (RuntimeError, ValueError, TimeoutError, OSError) as exc:
                     stage_record.status = StageState.FAILED
                     stage_record.error = str(exc)
                 finally:
-                    stage_record.updated_at = datetime.now(timezone.utc)
+                    stage_record.updated_at = datetime.now(UTC)
 
             seen_messages.add(message_id)
             job.status = self._compute_job_status(job)
-            job.updated_at = datetime.now(timezone.utc)
+            job.updated_at = datetime.now(UTC)
             return job
 
     @staticmethod
@@ -170,7 +171,7 @@ class AsyncWealthPlannerEngine:
             return JobStatus.PARTIAL
         return JobStatus.RUNNING
 
-    async def _default_tagger(self, job: AnalysisJobRecord) -> Dict[str, Any]:
+    async def _default_tagger(self, job: AnalysisJobRecord) -> dict[str, Any]:
         tagged = [
             {
                 "symbol": pos.symbol,
@@ -182,7 +183,7 @@ class AsyncWealthPlannerEngine:
         ]
         return {"tagged_positions": tagged}
 
-    async def _default_reporter(self, job: AnalysisJobRecord) -> Dict[str, Any]:
+    async def _default_reporter(self, job: AnalysisJobRecord) -> dict[str, Any]:
         total_value = round(sum(p.market_value_usd for p in job.positions), 2)
         total_cost = round(sum(p.cost_basis_usd for p in job.positions), 2)
         markdown = (
@@ -193,17 +194,17 @@ class AsyncWealthPlannerEngine:
         )
         return {"report_markdown": markdown, "total_value_usd": total_value}
 
-    async def _default_charter(self, job: AnalysisJobRecord) -> Dict[str, Any]:
+    async def _default_charter(self, job: AnalysisJobRecord) -> dict[str, Any]:
         total_value = sum(p.market_value_usd for p in job.positions)
         if total_value <= 0:
             raise ChartAllocationValidationError("Total portfolio market value must be positive.")
 
-        grouped: Dict[str, float] = {}
+        grouped: dict[str, float] = {}
         for pos in job.positions:
             grouped[pos.asset_class] = grouped.get(pos.asset_class, 0.0) + pos.market_value_usd
 
         categories = list(grouped.items())
-        allocations: List[ChartAllocation] = []
+        allocations: list[ChartAllocation] = []
         running_pct = 0.0
         for idx, (category, amount) in enumerate(categories):
             if idx == len(categories) - 1:
@@ -220,7 +221,7 @@ class AsyncWealthPlannerEngine:
             )
         return {"allocations": [a.model_dump() for a in allocations]}
 
-    async def _default_retirement(self, job: AnalysisJobRecord) -> Dict[str, Any]:
+    async def _default_retirement(self, job: AnalysisJobRecord) -> dict[str, Any]:
         total_value = sum(p.market_value_usd for p in job.positions)
         projected_20y = round(total_value * (1.07 ** 20), 2)
         return {
